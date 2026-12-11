@@ -1,0 +1,1819 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Matcha POS — Sistem Kasir Kedai Matcha Modern</title>
+    
+    <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono untuk Struk -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                    },
+                    colors: {
+                        matcha: {
+                            50: '#f7fee7',
+                            100: '#ecfccb',
+                            200: '#d9f99d',
+                            300: '#bef264',
+                            400: '#a3e635',
+                            500: '#84cc16',
+                            600: '#65a30d',
+                            700: '#4d7c0f',
+                            800: '#3f6212',
+                            900: '#365314',
+                        },
+                        darkbg: {
+                            950: '#060911',
+                            900: '#090d16',
+                            800: '#0f172a',
+                            700: '#1e293b',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom Scrollbar & Glassmorphism Utilities */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(132, 204, 22, 0.3);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(132, 204, 22, 0.6);
+        }
+
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.72);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.07);
+        }
+
+        .glass-card {
+            background: linear-gradient(145deg, rgba(30, 41, 59, 0.65) 0%, rgba(15, 23, 42, 0.85) 100%);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .glass-card:hover:not(.out-of-stock) {
+            transform: translateY(-3px);
+            border-color: rgba(163, 230, 53, 0.45);
+            box-shadow: 0 12px 24px -8px rgba(132, 204, 22, 0.18);
+        }
+
+        /* Animasi Mikro */
+        @keyframes fadeInScale {
+            from { opacity: 0; transform: scale(0.96); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .animate-modal {
+            animation: fadeInScale 0.2s ease-out forwards;
+        }
+
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 15px rgba(132, 204, 22, 0.25); }
+            50% { box-shadow: 0 0 25px rgba(132, 204, 22, 0.5); }
+        }
+        .btn-glow {
+            animation: pulseGlow 3s infinite;
+        }
+
+        /* Styling Khusus Mode Cetak Struk (Thermal Printer) */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #receipt-printable, #receipt-printable * {
+                visibility: visible;
+            }
+            #receipt-printable {
+                position: fixed;
+                left: 0;
+                top: 0;
+                width: 80mm;
+                background: #ffffff !important;
+                color: #000000 !important;
+                box-shadow: none !important;
+                padding: 10px !important;
+                margin: 0 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-darkbg-900 text-slate-100 font-sans antialiased selection:bg-matcha-500 selection:text-darkbg-950 overflow-x-hidden">
+
+    <!-- Ambient Background Glow -->
+    <div class="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div class="absolute -top-40 -left-40 w-96 h-96 bg-matcha-500/10 rounded-full blur-3xl"></div>
+        <div class="absolute bottom-0 right-1/4 w-[32rem] h-[32rem] bg-emerald-500/10 rounded-full blur-3xl"></div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-5 right-5 z-[100] flex flex-col gap-2.5 pointer-events-none"></div>
+
+    <!-- Main Layout Wrapper -->
+    <div class="relative z-10 flex flex-col lg:flex-row min-h-screen">
+        
+        <!-- SIDEBAR NAVIGASI -->
+        <aside class="glass-panel lg:w-64 w-full lg:min-h-screen flex lg:flex-col justify-between p-4 border-b lg:border-b-0 lg:border-r border-slate-800/80 shrink-0 sticky top-0 z-30">
+            <!-- Brand Header -->
+            <div class="flex items-center justify-between lg:justify-start gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-matcha-400 to-emerald-600 flex items-center justify-center text-darkbg-950 shadow-lg shadow-matcha-500/20">
+                        <i class="fa-solid fa-leaf text-xl"></i>
+                    </div>
+                    <div>
+                        <h1 class="font-extrabold text-lg tracking-tight text-white leading-none">MATCHA<span class="text-matcha-400">POS</span></h1>
+                        <p class="text-[11px] text-slate-400 font-medium mt-1">Uji Tea & Bar System</p>
+                    </div>
+                </div>
+                
+                <!-- Mobile Cart Quick Trigger -->
+                <button onclick="scrollToCartMobile()" class="lg:hidden relative p-2.5 rounded-xl bg-slate-800/90 text-matcha-400 border border-slate-700">
+                    <i class="fa-solid fa-bag-shopping"></i>
+                    <span id="mobile-cart-badge" class="absolute -top-1.5 -right-1.5 bg-matcha-500 text-darkbg-950 text-[10px] font-bold w-5 h-5 rounded-full flex items-center justify-center">0</span>
+                </button>
+            </div>
+
+            <!-- Navigation Links -->
+            <nav class="flex lg:flex-col gap-1.5 mt-3 lg:mt-8 overflow-x-auto pb-1 lg:pb-0">
+                <button onclick="switchTab('pos')" id="nav-pos" class="nav-btn active flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all whitespace-nowrap bg-matcha-500/15 text-matcha-400 border border-matcha-500/30">
+                    <i class="fa-solid fa-cash-register w-5 text-center"></i>
+                    <span>Kasir / POS</span>
+                </button>
+                <button onclick="switchTab('history')" id="nav-history" class="nav-btn flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 transition-all whitespace-nowrap border border-transparent">
+                    <i class="fa-solid fa-receipt w-5 text-center"></i>
+                    <span>Riwayat Transaksi</span>
+                </button>
+                <button onclick="switchTab('menu')" id="nav-menu" class="nav-btn flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 transition-all whitespace-nowrap border border-transparent">
+                    <i class="fa-solid fa-boxes-stacked w-5 text-center"></i>
+                    <span>Menu & Stok</span>
+                </button>
+                <button onclick="switchTab('report')" id="nav-report" class="nav-btn flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 transition-all whitespace-nowrap border border-transparent">
+                    <i class="fa-solid fa-chart-pie w-5 text-center"></i>
+                    <span>Laporan Penjualan</span>
+                </button>
+            </nav>
+
+            <!-- Store Info & Live Clock (Desktop) -->
+            <div class="hidden lg:block mt-auto pt-6 border-t border-slate-800/80">
+                <div class="bg-slate-800/40 rounded-2xl p-3.5 border border-slate-700/50">
+                    <div class="flex items-center justify-between text-xs text-slate-400 mb-1">
+                        <span>Status Shift</span>
+                        <span class="flex items-center gap-1.5 text-emerald-400 font-semibold">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Aktif
+                        </span>
+                    </div>
+                    <p id="live-clock" class="font-mono text-sm font-bold text-slate-200">--:--:--</p>
+                    <p id="live-date" class="text-[11px] text-slate-400 mt-0.5">Memuat tanggal...</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- MAIN CONTENT AREA -->
+        <main class="flex-1 min-w-0">
+
+            <!-- ========================================== -->
+            <!-- TAB 1: KASIR / POINT OF SALE (SPLIT SCREEN) -->
+            <!-- ========================================== -->
+            <section id="tab-pos" class="tab-content flex flex-col lg:flex-row min-h-screen">
+                
+                <!-- KIRI: KATALOG MENU MATCHA -->
+                <div class="flex-1 p-4 sm:p-6 lg:overflow-y-auto lg:max-h-screen">
+                    <!-- Top Header & Search Bar -->
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                        <div>
+                            <h2 class="text-2xl font-bold text-white tracking-tight">Katalog Minuman Matcha</h2>
+                            <p class="text-sm text-slate-400">Pilih menu untuk kustomisasi tingkat gula, es, dan ukuran</p>
+                        </div>
+                        <div class="relative w-full sm:w-72">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                            <input type="text" id="search-menu" oninput="renderMenuGrid()" placeholder="Cari matcha, latte, topping..." 
+                                class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-800/70 border border-slate-700/80 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-matcha-400 focus:ring-1 focus:ring-matcha-400 transition">
+                        </div>
+                    </div>
+
+                    <!-- Filter Kategori Pills -->
+                    <div id="category-filters" class="flex items-center gap-2 overflow-x-auto pb-3 mb-5">
+                        <!-- Rendered via JS -->
+                    </div>
+
+                    <!-- Grid Kartu Produk -->
+                    <div id="menu-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 pb-8">
+                        <!-- Rendered via JS -->
+                    </div>
+                </div>
+
+                <!-- KANAN: KERANJANG & PEMBAYARAN -->
+                <div id="cart-panel" class="w-full lg:w-[410px] xl:w-[440px] glass-panel border-t lg:border-t-0 lg:border-l border-slate-800/90 flex flex-col lg:h-screen lg:sticky lg:top-0 shrink-0">
+                    
+                    <!-- Header Keranjang & Tipe Pesanan -->
+                    <div class="p-4 sm:p-5 border-b border-slate-800/80">
+                        <div class="flex items-center justify-between mb-3.5">
+                            <div class="flex items-center gap-2.5">
+                                <h3 class="font-bold text-lg text-white">Pesanan Saat Ini</h3>
+                                <span id="cart-count-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-matcha-500/20 text-matcha-400 border border-matcha-500/30">0 Item</span>
+                            </div>
+                            <button onclick="clearCart()" class="text-xs text-rose-400 hover:text-rose-300 font-medium flex items-center gap-1 transition" title="Kosongkan Keranjang">
+                                <i class="fa-solid fa-trash-can"></i> Reset
+                            </button>
+                        </div>
+
+                        <!-- Toggle Dine In / Take Away -->
+                        <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-darkbg-950/70 border border-slate-800 mb-3">
+                            <button type="button" onclick="setOrderType('Dine In')" id="btn-dine-in" class="py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 bg-matcha-500 text-darkbg-950 shadow transition">
+                                <i class="fa-solid fa-utensils"></i> Dine In
+                            </button>
+                            <button type="button" onclick="setOrderType('Take Away')" id="btn-take-away" class="py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 text-slate-400 hover:text-white transition">
+                                <i class="fa-solid fa-bag-shopping"></i> Take Away
+                            </button>
+                        </div>
+
+                        <!-- Input Pelanggan & Nomor Meja -->
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <input type="text" id="customer-name" placeholder="Nama Pelanggan (Opsional)" 
+                                    class="w-full px-3 py-2 rounded-xl bg-slate-800/60 border border-slate-700/70 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-matcha-400">
+                            </div>
+                            <div id="table-number-wrapper">
+                                <input type="text" id="table-number" placeholder="No. Meja (cth: 04)" 
+                                    class="w-full px-3 py-2 rounded-xl bg-slate-800/60 border border-slate-700/70 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-matcha-400">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Daftar Item Keranjang -->
+                    <div id="cart-items-container" class="flex-1 overflow-y-auto p-4 space-y-3 min-h-[200px]">
+                        <!-- Rendered via JS -->
+                    </div>
+
+                    <!-- Ringkasan Kalkulasi & Tombol Bayar -->
+                    <div class="p-4 sm:p-5 bg-darkbg-950/80 border-t border-slate-800/90 space-y-3">
+                        <!-- Promo / Diskon Input -->
+                        <div class="flex items-center gap-2">
+                            <div class="relative flex-1">
+                                <i class="fa-solid fa-tag absolute left-3 top-1/2 -translate-y-1/2 text-matcha-400 text-xs"></i>
+                                <input type="text" id="promo-input" placeholder="Kode Promo (MATCHA10) / Nominal" 
+                                    class="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-800/70 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-matcha-400">
+                            </div>
+                            <button onclick="applyPromoOrDiscount()" class="px-3.5 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-xs font-semibold text-white transition">
+                                Terapkan
+                            </button>
+                        </div>
+
+                        <!-- Rincian Harga -->
+                        <div class="space-y-1.5 text-xs border-t border-slate-800/80 pt-3">
+                            <div class="flex justify-between text-slate-400">
+                                <span>Subtotal</span>
+                                <span id="summary-subtotal" class="font-semibold text-slate-200">Rp 0</span>
+                            </div>
+                            <div class="flex justify-between text-slate-400">
+                                <span id="discount-label">Diskon</span>
+                                <span id="summary-discount" class="font-semibold text-emerald-400">- Rp 0</span>
+                            </div>
+                            <div class="flex items-center justify-between text-slate-400">
+                                <label class="flex items-center gap-2 cursor-pointer select-none">
+                                    <input type="checkbox" id="tax-toggle" checked onchange="updateCartSummary()" class="rounded accent-matcha-500 w-3.5 h-3.5">
+                                    <span>Pajak Resto / PB1 (10%)</span>
+                                </label>
+                                <span id="summary-tax" class="font-semibold text-slate-200">Rp 0</span>
+                            </div>
+                            <div class="flex justify-between items-center pt-2 border-t border-slate-800">
+                                <span class="text-sm font-bold text-white">Grand Total</span>
+                                <span id="summary-total" class="text-xl font-extrabold text-matcha-400">Rp 0</span>
+                            </div>
+                        </div>
+
+                        <!-- Tombol Proses Pembayaran -->
+                        <button onclick="openPaymentModal()" id="btn-checkout" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-matcha-500 to-emerald-500 hover:from-matcha-400 hover:to-emerald-400 text-darkbg-950 font-extrabold text-sm shadow-lg shadow-matcha-500/25 flex items-center justify-center gap-2 transition active:scale-[0.99]">
+                            <i class="fa-solid fa-wallet"></i>
+                            <span>Proses Pembayaran</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========================================== -->
+            <!-- TAB 2: RIWAYAT TRANSAKSI                   -->
+            <!-- ========================================== -->
+            <section id="tab-history" class="tab-content hidden p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-white">Riwayat Transaksi</h2>
+                        <p class="text-sm text-slate-400">Daftar seluruh pesanan selesai dan cetak ulang struk pelanggan</p>
+                    </div>
+                    <div class="relative w-full sm:w-80">
+                        <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                        <input type="text" id="search-history" oninput="renderHistoryTable()" placeholder="Cari No. Invoice atau Pelanggan..." 
+                            class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-800/70 border border-slate-700 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-matcha-400">
+                    </div>
+                </div>
+
+                <div class="glass-panel rounded-2xl overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-800 bg-slate-900/60 text-xs uppercase tracking-wider text-slate-400">
+                                    <th class="py-4 px-5">No. Invoice</th>
+                                    <th class="py-4 px-5">Waktu</th>
+                                    <th class="py-4 px-5">Pelanggan / Tipe</th>
+                                    <th class="py-4 px-5">Item Pesanan</th>
+                                    <th class="py-4 px-5">Metode</th>
+                                    <th class="py-4 px-5 text-right">Total</th>
+                                    <th class="py-4 px-5 text-center">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="history-table-body" class="divide-y divide-slate-800/70 text-sm">
+                                <!-- Rendered via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========================================== -->
+            <!-- TAB 3: KELOLA MENU & STOK (CRUD)           -->
+            <!-- ========================================== -->
+            <section id="tab-menu" class="tab-content hidden p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                    <div>
+                        <h2 class="text-2xl font-bold text-white">Kelola Menu & Inventori Stok</h2>
+                        <p class="text-sm text-slate-400">Tambah varian minuman matcha baru, perbarui harga, atau atur ketersediaan stok</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <button onclick="resetDefaultData()" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-300 transition flex items-center gap-2">
+                            <i class="fa-solid fa-rotate-left"></i> Reset Default
+                        </button>
+                        <button onclick="openProductModal()" class="px-4 py-2.5 rounded-xl bg-matcha-500 hover:bg-matcha-400 text-darkbg-950 text-xs font-extrabold shadow-lg shadow-matcha-500/20 transition flex items-center gap-2">
+                            <i class="fa-solid fa-plus"></i> Tambah Menu Baru
+                        </button>
+                    </div>
+                </div>
+
+                <div class="glass-panel rounded-2xl overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-800 bg-slate-900/60 text-xs uppercase tracking-wider text-slate-400">
+                                    <th class="py-4 px-5">Produk</th>
+                                    <th class="py-4 px-5">Kategori</th>
+                                    <th class="py-4 px-5">Harga Dasar</th>
+                                    <th class="py-4 px-5">Sisa Stok</th>
+                                    <th class="py-4 px-5 text-center">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="manage-menu-tbody" class="divide-y divide-slate-800/70 text-sm">
+                                <!-- Rendered via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ========================================== -->
+            <!-- TAB 4: LAPORAN PENJUALAN                   -->
+            <!-- ========================================== -->
+            <section id="tab-report" class="tab-content hidden p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
+                <div class="mb-6">
+                    <h2 class="text-2xl font-bold text-white">Laporan & Analitik Penjualan</h2>
+                    <p class="text-sm text-slate-400">Ringkasan performa kedai matcha secara real-time berdasarkan transaksi tercatat</p>
+                </div>
+
+                <!-- KPI Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+                    <div class="glass-card rounded-2xl p-5">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-semibold text-slate-400 uppercase">Total Omzet</span>
+                            <div class="w-9 h-9 rounded-xl bg-matcha-500/20 text-matcha-400 flex items-center justify-center">
+                                <i class="fa-solid fa-coins"></i>
+                            </div>
+                        </div>
+                        <p id="kpi-revenue" class="text-2xl font-extrabold text-white">Rp 0</p>
+                        <p class="text-xs text-emerald-400 mt-1"><i class="fa-solid fa-arrow-trend-up"></i> Pendapatan kotor bersih</p>
+                    </div>
+
+                    <div class="glass-card rounded-2xl p-5">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-semibold text-slate-400 uppercase">Total Transaksi</span>
+                            <div class="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center">
+                                <i class="fa-solid fa-receipt"></i>
+                            </div>
+                        </div>
+                        <p id="kpi-orders" class="text-2xl font-extrabold text-white">0</p>
+                        <p class="text-xs text-slate-400 mt-1">Struk berhasil diproses</p>
+                    </div>
+
+                    <div class="glass-card rounded-2xl p-5">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-semibold text-slate-400 uppercase">Rata-rata Order</span>
+                            <div class="w-9 h-9 rounded-xl bg-sky-500/20 text-sky-400 flex items-center justify-center">
+                                <i class="fa-solid fa-chart-line"></i>
+                            </div>
+                        </div>
+                        <p id="kpi-avg" class="text-2xl font-extrabold text-white">Rp 0</p>
+                        <p class="text-xs text-slate-400 mt-1">Nilai keranjang rata-rata</p>
+                    </div>
+
+                    <div class="glass-card rounded-2xl p-5">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-semibold text-slate-400 uppercase">Cup / Item Terjual</span>
+                            <div class="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center">
+                                <i class="fa-solid fa-mug-hot"></i>
+                            </div>
+                        </div>
+                        <p id="kpi-items-sold" class="text-2xl font-extrabold text-white">0</p>
+                        <p class="text-xs text-slate-400 mt-1">Total porsi keluar</p>
+                    </div>
+                </div>
+
+                <!-- Grafik Best Seller & Metode Pembayaran -->
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="lg:col-span-2 glass-panel rounded-2xl p-6">
+                        <h3 class="font-bold text-lg text-white mb-1">Menu Matcha Terlaris (Best Seller)</h3>
+                        <p class="text-xs text-slate-400 mb-6">Peringkat minuman & topping berdasarkan jumlah porsi terjual</p>
+                        <div id="bestseller-chart" class="space-y-4">
+                            <!-- Rendered via JS -->
+                        </div>
+                    </div>
+
+                    <div class="glass-panel rounded-2xl p-6">
+                        <h3 class="font-bold text-lg text-white mb-1">Metode Pembayaran</h3>
+                        <p class="text-xs text-slate-400 mb-6">Distribusi transaksi berdasarkan kanal bayar</p>
+                        <div id="payment-method-stats" class="space-y-4">
+                            <!-- Rendered via JS -->
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODAL 1: KUSTOMISASI MINUMAN MATCHA                        -->
+    <!-- ========================================================== -->
+    <div id="customize-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+        <div class="glass-panel bg-darkbg-800 border border-slate-700 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl animate-modal">
+            <div class="p-5 border-b border-slate-800 flex items-start justify-between">
+                <div class="flex items-center gap-3">
+                    <div id="cust-icon" class="w-12 h-12 rounded-2xl bg-matcha-500/20 text-matcha-400 flex items-center justify-center text-2xl">🍵</div>
+                    <div>
+                        <span id="cust-category" class="text-[11px] font-bold uppercase tracking-wider text-matcha-400">Signature Matcha</span>
+                        <h3 id="cust-name" class="font-bold text-lg text-white leading-tight">Nama Produk</h3>
+                        <p id="cust-base-price" class="text-xs text-slate-400 mt-0.5">Rp 0</p>
+                    </div>
+                </div>
+                <button onclick="closeCustomizeModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="p-5 space-y-5 max-h-[70vh] overflow-y-auto">
+                <!-- Pilihan Ukuran (Hanya muncul untuk minuman, bukan Add-ons murni) -->
+                <div id="cust-size-section">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Ukuran Cup</label>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <button type="button" onclick="selectCustomOption('size', 'Regular')" data-group="size" data-val="Regular"
+                            class="cust-opt-btn p-3 rounded-xl border border-matcha-500 bg-matcha-500/15 text-left transition">
+                            <div class="font-bold text-sm text-white">Regular (12oz)</div>
+                            <div class="text-xs text-matcha-400 font-semibold">+ Rp 0</div>
+                        </button>
+                        <button type="button" onclick="selectCustomOption('size', 'Large')" data-group="size" data-val="Large"
+                            class="cust-opt-btn p-3 rounded-xl border border-slate-700 bg-slate-800/50 text-left transition">
+                            <div class="font-bold text-sm text-white">Large (16oz)</div>
+                            <div class="text-xs text-slate-400 font-semibold">+ Rp 5.000</div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Tingkat Gula -->
+                <div id="cust-sugar-section">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Tingkat Gula (Sugar Level)</label>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button type="button" onclick="selectCustomOption('sugar', '100% Normal')" data-group="sugar" data-val="100% Normal"
+                            class="cust-opt-btn py-2.5 px-2 rounded-xl border border-matcha-500 bg-matcha-500/15 text-xs font-bold text-white text-center transition">100% Normal</button>
+                        <button type="button" onclick="selectCustomOption('sugar', '75% Less')" data-group="sugar" data-val="75% Less"
+                            class="cust-opt-btn py-2.5 px-2 rounded-xl border border-slate-700 bg-slate-800/50 text-xs font-semibold text-slate-300 text-center transition">75% Less</button>
+                        <button type="button" onclick="selectCustomOption('sugar', '50% Half')" data-group="sugar" data-val="50% Half"
+                            class="cust-opt-btn py-2.5 px-2 rounded-xl border border-slate-700 bg-slate-800/50 text-xs font-semibold text-slate-300 text-center transition">50% Half</button>
+                        <button type="button" onclick="selectCustomOption('sugar', '0% No Sugar')" data-group="sugar" data-val="0% No Sugar"
+                            class="cust-opt-btn py-2.5 px-2 rounded-xl border border-slate-700 bg-slate-800/50 text-xs font-semibold text-slate-300 text-center transition">0% No Sugar</button>
+                    </div>
+                </div>
+
+                <!-- Tingkat Es -->
+                <div id="cust-ice-section">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Suhu & Tingkat Es</label>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button type="button" onclick="selectCustomOption('ice', 'Normal Ice')" data-group="ice" data-val="Normal Ice"
+                            class="cust-opt-btn py-2.5 px-2 rounded-xl border border-matcha-500 bg-matcha-500/15 text-xs font-bold text-white text-center transition">Normal Ice</button>
+                        <button type="button" onclick="selectCustomOption('ice', 'Less Ice')" data-group="ice" data-val="Less Ice"
+                            class="cust-opt-btn py-2.5 px-2 rounded-xl border border-slate-700 bg-slate-800/50 text-xs font-semibold text-slate-300 text-center transition">Less Ice</button>
+                        <button type="button" onclick="selectCustomOption('ice', 'No Ice')" data-group="ice" data-val="No Ice"
+                            class="cust-opt-btn py-2.5 px-2 rounded-xl border border-slate-700 bg-slate-800/50 text-xs font-semibold text-slate-300 text-center transition">No Ice</button>
+                        <button type="button" onclick="selectCustomOption('ice', 'Hot')" data-group="ice" data-val="Hot"
+                            class="cust-opt-btn py-2.5 px-2 rounded-xl border border-slate-700 bg-slate-800/50 text-xs font-semibold text-slate-300 text-center transition">Hot ☕</button>
+                    </div>
+                </div>
+
+                <!-- Catatan Tambahan -->
+                <div>
+                    <label class="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">Catatan Khusus (Opsional)</label>
+                    <input type="text" id="cust-note" placeholder="Contoh: Whisk ekstra kental, pisah es..." 
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-matcha-400">
+                </div>
+            </div>
+
+            <!-- Footer Modal Kustomisasi -->
+            <div class="p-5 bg-darkbg-950/90 border-t border-slate-800 flex items-center justify-between gap-4">
+                <div class="flex items-center gap-2 bg-slate-800 rounded-xl p-1 border border-slate-700">
+                    <button type="button" onclick="changeCustomQty(-1)" class="w-8 h-8 rounded-lg hover:bg-slate-700 text-white font-bold transition">-</button>
+                    <span id="cust-qty" class="w-8 text-center font-bold text-sm text-white">1</span>
+                    <button type="button" onclick="changeCustomQty(1)" class="w-8 h-8 rounded-lg hover:bg-slate-700 text-white font-bold transition">+</button>
+                </div>
+                <button type="button" onclick="confirmAddToCart()" class="flex-1 py-3 px-4 rounded-xl bg-matcha-500 hover:bg-matcha-400 text-darkbg-950 font-extrabold text-sm shadow-lg shadow-matcha-500/20 transition flex items-center justify-between">
+                    <span>Tambah Pesanan</span>
+                    <span id="cust-total-price">Rp 0</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODAL 2: PEMBAYARAN (TUNAI / QRIS / DEBIT)                 -->
+    <!-- ========================================================== -->
+    <div id="payment-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="glass-panel bg-darkbg-800 border border-slate-700 w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl animate-modal">
+            <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+                <div>
+                    <h3 class="font-bold text-lg text-white">Penyelesaian Pembayaran</h3>
+                    <p class="text-xs text-slate-400">Pilih metode pembayaran pelanggan</p>
+                </div>
+                <button onclick="closePaymentModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <div class="p-5 space-y-5">
+                <!-- Total Tagihan Box -->
+                <div class="p-4 rounded-2xl bg-gradient-to-r from-matcha-500/15 to-emerald-500/10 border border-matcha-500/30 flex items-center justify-between">
+                    <div>
+                        <span class="text-xs font-semibold text-matcha-300 uppercase">Total Tagihan</span>
+                        <p id="pay-modal-total" class="text-2xl sm:text-3xl font-extrabold text-white mt-0.5">Rp 0</p>
+                    </div>
+                    <div class="text-right text-xs text-slate-300">
+                        <span id="pay-modal-order-info" class="px-2.5 py-1 rounded-lg bg-darkbg-950/60 font-semibold">Dine In</span>
+                    </div>
+                </div>
+
+                <!-- Pilihan Metode Bayar -->
+                <div class="grid grid-cols-3 gap-2.5">
+                    <button type="button" onclick="selectPaymentMethod('Tunai')" id="pm-Tunai" class="pm-btn p-3 rounded-xl border border-matcha-500 bg-matcha-500/15 text-center transition">
+                        <i class="fa-solid fa-money-bill-wave text-lg text-matcha-400 mb-1"></i>
+                        <div class="text-xs font-bold text-white">Tunai (Cash)</div>
+                    </button>
+                    <button type="button" onclick="selectPaymentMethod('QRIS')" id="pm-QRIS" class="pm-btn p-3 rounded-xl border border-slate-700 bg-slate-800/60 text-center transition">
+                        <i class="fa-solid fa-qrcode text-lg text-slate-300 mb-1"></i>
+                        <div class="text-xs font-bold text-slate-300">QRIS</div>
+                    </button>
+                    <button type="button" onclick="selectPaymentMethod('Debit / E-Wallet')" id="pm-Debit" class="pm-btn p-3 rounded-xl border border-slate-700 bg-slate-800/60 text-center transition">
+                        <i class="fa-solid fa-credit-card text-lg text-slate-300 mb-1"></i>
+                        <div class="text-xs font-bold text-slate-300">Debit / Card</div>
+                    </button>
+                </div>
+
+                <!-- Panel Tunai -->
+                <div id="panel-pay-tunai" class="space-y-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1.5">Uang Diterima (Rp)</label>
+                        <input type="number" id="cash-received-input" oninput="calculateChange()" placeholder="Masukkan nominal uang tunai..." 
+                            class="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-lg font-bold text-white focus:outline-none focus:border-matcha-400">
+                    </div>
+
+                    <!-- Tombol Cepat Nominal Pecahan -->
+                    <div class="grid grid-cols-4 gap-2">
+                        <button type="button" onclick="setExactCash()" class="py-2 px-2 rounded-lg bg-matcha-500/20 hover:bg-matcha-500/30 border border-matcha-500/40 text-xs font-bold text-matcha-300 transition">Uang Pas</button>
+                        <button type="button" onclick="setCashAmount(20000)" class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition">Rp 20.000</button>
+                        <button type="button" onclick="setCashAmount(50000)" class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition">Rp 50.000</button>
+                        <button type="button" onclick="setCashAmount(100000)" class="py-2 px-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition">Rp 100.000</button>
+                    </div>
+
+                    <!-- Info Kembalian -->
+                    <div class="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 flex items-center justify-between">
+                        <span class="text-xs font-semibold text-slate-400">Kembalian</span>
+                        <span id="cash-change-display" class="text-lg font-extrabold text-emerald-400">Rp 0</span>
+                    </div>
+                </div>
+
+                <!-- Panel QRIS -->
+                <div id="panel-pay-qris" class="hidden text-center p-4 rounded-2xl bg-slate-900/80 border border-slate-800">
+                    <p class="text-xs font-semibold text-slate-300 mb-3">Scan Kode QRIS Berikut pada Aplikasi Pembayaran Pelanggan</p>
+                    <div class="inline-block p-3 bg-white rounded-2xl shadow-lg">
+                        <!-- Simulasi SVG QR Dinamis -->
+                        <svg class="w-36 h-36 text-darkbg-950" viewBox="0 0 100 100" fill="currentColor">
+                            <rect x="10" y="10" width="25" height="25" rx="3" fill="none" stroke="currentColor" stroke-width="6"/>
+                            <rect x="17" y="17" width="11" height="11"/>
+                            <rect x="65" y="10" width="25" height="25" rx="3" fill="none" stroke="currentColor" stroke-width="6"/>
+                            <rect x="72" y="17" width="11" height="11"/>
+                            <rect x="10" y="65" width="25" height="25" rx="3" fill="none" stroke="currentColor" stroke-width="6"/>
+                            <rect x="17" y="72" width="11" height="11"/>
+                            <rect x="44" y="12" width="6" height="6"/><rect x="52" y="20" width="6" height="6"/><rect x="44" y="28" width="6" height="12"/>
+                            <rect x="12" y="44" width="12" height="6"/><rect x="30" y="44" width="6" height="14"/><rect x="44" y="46" width="12" height="12" rx="2"/>
+                            <rect x="64" y="44" width="8" height="6"/><rect x="80" y="44" width="10" height="10"/><rect x="64" y="58" width="6" height="12"/>
+                            <rect x="44" y="68" width="10" height="6"/><rect x="58" y="76" width="12" height="14"/><rect x="76" y="74" width="14" height="6"/>
+                        </svg>
+                    </div>
+                    <p class="text-[11px] text-matcha-400 font-semibold mt-3"><i class="fa-solid fa-shield-check"></i> NMID: ID102026MATCHAPOS • Otomatis Terverifikasi</p>
+                </div>
+
+                <!-- Panel Debit / E-Wallet -->
+                <div id="panel-pay-debit" class="hidden p-4 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-3">
+                    <p class="text-xs text-slate-300">Silakan tempelkan / gesek kartu Debit/Kredit pada mesin EDC atau konfirmasi pembayaran E-Wallet.</p>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-400 mb-1">Nomor Referensi / Approval Code (Opsional)</label>
+                        <input type="text" id="edc-ref-input" placeholder="Contoh: REF-882910" 
+                            class="w-full px-3.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white focus:outline-none focus:border-matcha-400">
+                    </div>
+                </div>
+            </div>
+
+            <div class="p-5 bg-darkbg-950/90 border-t border-slate-800 flex gap-3">
+                <button type="button" onclick="closePaymentModal()" class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 transition">Batal</button>
+                <button type="button" onclick="finalizeTransaction()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-matcha-500 to-emerald-500 hover:from-matcha-400 hover:to-emerald-400 text-darkbg-950 font-extrabold text-sm shadow-lg shadow-matcha-500/25 transition">
+                    <i class="fa-solid fa-check-circle mr-1.5"></i> Konfirmasi & Cetak Struk
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODAL 3: STRUK DIGITAL THERMAL (RECEIPT)                   -->
+    <!-- ========================================================== -->
+    <div id="receipt-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-slate-900 border border-slate-700 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl animate-modal flex flex-col max-h-[92vh]">
+            <div class="p-4 bg-slate-800/80 border-b border-slate-700 flex items-center justify-between no-print">
+                <span class="text-xs font-bold text-matcha-400 flex items-center gap-2">
+                    <i class="fa-solid fa-circle-check"></i> Transaksi Berhasil Disimpan
+                </span>
+                <button onclick="closeReceiptModal()" class="w-8 h-8 rounded-full bg-slate-700 hover:bg-slate-600 text-white flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+
+            <!-- Kertas Struk Thermal -->
+            <div class="p-5 overflow-y-auto flex-1 bg-slate-950/60 flex justify-center">
+                <div id="receipt-printable" class="w-full max-w-[330px] bg-white text-slate-900 p-6 rounded-xl shadow-xl font-mono text-xs leading-relaxed">
+                    <!-- Isi Struk Di-render Dinamis oleh JS -->
+                </div>
+            </div>
+
+            <!-- Tombol Aksi Struk -->
+            <div class="p-4 bg-darkbg-950 border-t border-slate-800 grid grid-cols-2 gap-3 no-print">
+                <button onclick="window.print()" class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-2 transition">
+                    <i class="fa-solid fa-print"></i> Cetak Struk
+                </button>
+                <button onclick="startNewOrderFromReceipt()" class="py-3 px-4 rounded-xl bg-matcha-500 hover:bg-matcha-400 text-darkbg-950 font-extrabold text-xs flex items-center justify-center gap-2 transition">
+                    <i class="fa-solid fa-plus"></i> Pesanan Baru
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- MODAL 4: TAMBAH / EDIT PRODUK MENU                         -->
+    <!-- ========================================================== -->
+    <div id="product-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="glass-panel bg-darkbg-800 border border-slate-700 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl animate-modal">
+            <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+                <h3 id="product-modal-title" class="font-bold text-lg text-white">Tambah Menu Baru</h3>
+                <button onclick="closeProductModal()" class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form onsubmit="saveProductForm(event)" class="p-5 space-y-4">
+                <input type="hidden" id="prod-id">
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 mb-1">Nama Minuman / Topping *</label>
+                    <input type="text" id="prod-name" required placeholder="Contoh: Kyoto Uji Ceremonial Latte" 
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-matcha-400">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">Kategori *</label>
+                        <select id="prod-category" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-matcha-400">
+                            <option value="Signature Matcha">Signature Matcha</option>
+                            <option value="Matcha Latte">Matcha Latte</option>
+                            <option value="Matcha Fusion">Matcha Fusion</option>
+                            <option value="Add-ons & Topping">Add-ons & Topping</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">Ikon Emoji</label>
+                        <input type="text" id="prod-icon" value="🍵" maxlength="4"
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-center text-white focus:outline-none focus:border-matcha-400">
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">Harga (Rp) *</label>
+                        <input type="number" id="prod-price" required min="1000" step="500" placeholder="28000" 
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-matcha-400">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-slate-300 mb-1">Stok Tersedia *</label>
+                        <input type="number" id="prod-stock" required min="0" placeholder="25" 
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-matcha-400">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-300 mb-1">Deskripsi Singkat</label>
+                    <textarea id="prod-desc" rows="2" placeholder="Catatan rasa, asal daun teh matcha, dll..." 
+                        class="w-full px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-matcha-400"></textarea>
+                </div>
+                <div class="pt-2 flex gap-3">
+                    <button type="button" onclick="closeProductModal()" class="flex-1 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">Batal</button>
+                    <button type="submit" class="flex-1 py-2.5 rounded-xl bg-matcha-500 hover:bg-matcha-400 text-darkbg-950 text-xs font-extrabold shadow-lg shadow-matcha-500/20">Simpan Menu</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- JAVASCRIPT LOGIC & STATE MANAGEMENT                        -->
+    <!-- ========================================================== -->
+    <script>
+        // --- 1. DATA DEFAULT MENU MATCHA ---
+        const DEFAULT_PRODUCTS = [
+            {
+                id: 'm1',
+                name: 'Ceremonial Usucha',
+                category: 'Signature Matcha',
+                price: 32000,
+                stock: 20,
+                icon: '🍵',
+                desc: '100% First-harvest Uji Ceremonial Matcha dikocok tradisional dengan chasen.'
+            },
+            {
+                id: 'm2',
+                name: 'Uji Matcha Latte',
+                category: 'Matcha Latte',
+                price: 28000,
+                stock: 35,
+                icon: '🥛',
+                desc: 'Perpaduan klasik Uji Matcha premium dengan susu segar creamy yang lembut.'
+            },
+            {
+                id: 'm3',
+                name: 'Dirty Matcha Espresso',
+                category: 'Matcha Fusion',
+                price: 34000,
+                stock: 18,
+                icon: '☕',
+                desc: 'Layering Uji Matcha Latte dengan shot Arabica Espresso house-blend.'
+            },
+            {
+                id: 'm4',
+                name: 'Strawberry Matcha Cloud',
+                category: 'Matcha Fusion',
+                price: 35000,
+                stock: 15,
+                icon: '🍓',
+                desc: 'Kompot stroberi segar di dasar, susu dingin, dan foam matcha pekat di atas.'
+            },
+            {
+                id: 'm5',
+                name: 'Yuzu Matcha Fizz',
+                category: 'Matcha Fusion',
+                price: 31000,
+                stock: 22,
+                icon: '🍋',
+                desc: 'Kesegaran citrus Yuzu Jepang berpadu dengan soda dingin dan shot matcha.'
+            },
+            {
+                id: 'm6',
+                name: 'Hojicha Roasted Latte',
+                category: 'Matcha Latte',
+                price: 29000,
+                stock: 25,
+                icon: '🍂',
+                desc: 'Teh hijau panggang Kyoto dengan aroma karamel smokey & kacang yang hangat.'
+            },
+            {
+                id: 'm7',
+                name: 'Oat Milk Upgrade',
+                category: 'Add-ons & Topping',
+                price: 6000,
+                stock: 50,
+                icon: '🌾',
+                desc: 'Ganti susu sapi dengan Oatside Barista Blend yang lebih gurih & plant-based.'
+            },
+            {
+                id: 'm8',
+                name: 'Boba Brown Sugar',
+                category: 'Add-ons & Topping',
+                price: 5000,
+                stock: 40,
+                icon: '🧋',
+                desc: 'Tapioka pearl kenyal yang dimasak perlahan dengan gula aren organik.'
+            },
+            {
+                id: 'm9',
+                name: 'Cream Cheese Foam',
+                category: 'Add-ons & Topping',
+                price: 7000,
+                stock: 30,
+                icon: '🧀',
+                desc: 'Macchiato cream cheese gurih-manis untuk topping di atas minuman.'
+            }
+        ];
+
+        const CATEGORIES = ['Semua', 'Signature Matcha', 'Matcha Latte', 'Matcha Fusion', 'Add-ons & Topping'];
+
+        // --- 2. STATE APLIKASI ---
+        let products = [];
+        let transactions = [];
+        let cart = [];
+        let activeCategory = 'Semua';
+        let orderType = 'Dine In';
+        let discountState = { type: 'none', value: 0, code: '' }; // type: 'none' | 'percent' | 'nominal'
+        let currentCustomItem = null;
+        let selectedPaymentMethod = 'Tunai';
+
+        // --- 3. INISIALISASI & LOCALSTORAGE ---
+        function initApp() {
+            const savedProducts = localStorage.getItem('matchapos_products');
+            const savedTransactions = localStorage.getItem('matchapos_transactions');
+
+            products = savedProducts ? JSON.parse(savedProducts) : JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
+            transactions = savedTransactions ? JSON.parse(savedTransactions) : [];
+
+            saveToStorage();
+            renderCategoryPills();
+            renderMenuGrid();
+            renderCart();
+            startLiveClock();
+        }
+
+        function saveToStorage() {
+            localStorage.setItem('matchapos_products', JSON.stringify(products));
+            localStorage.setItem('matchapos_transactions', JSON.stringify(transactions));
+        }
+
+        function resetDefaultData() {
+            products = JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
+            saveToStorage();
+            renderMenuGrid();
+            renderManageMenuTable();
+            showToast('Data menu & stok berhasil dikembalikan ke pengaturan awal.', 'success');
+        }
+
+        // --- 4. FORMATTER & UTILITAS ---
+        function formatRupiah(num) {
+            return 'Rp ' + Math.round(num).toLocaleString('id-ID');
+        }
+
+        function startLiveClock() {
+            const update = () => {
+                const now = new Date();
+                document.getElementById('live-clock').textContent = now.toLocaleTimeString('id-ID', { hour12: false });
+                document.getElementById('live-date').textContent = now.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' });
+            };
+            update();
+            setInterval(update, 1000);
+        }
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                success: 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200',
+                error: 'bg-rose-950/90 border-rose-500/50 text-rose-200',
+                info: 'bg-slate-900/95 border-matcha-500/50 text-slate-100'
+            };
+            const icons = {
+                success: 'fa-circle-check text-emerald-400',
+                error: 'fa-circle-exclamation text-rose-400',
+                info: 'fa-leaf text-matcha-400'
+            };
+
+            toast.className = `pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl border shadow-xl backdrop-blur-md text-xs font-semibold animate-modal ${colors[type] || colors.info}`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-base"></i><span>${message}</span>`;
+            
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateX(20px)';
+                toast.style.transition = 'all 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        // --- 5. NAVIGASI TAB ---
+        function switchTab(tabName) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`tab-${tabName}`).classList.remove('hidden');
+
+            document.querySelectorAll('.nav-btn').forEach(btn => {
+                btn.className = 'nav-btn flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 transition-all whitespace-nowrap border border-transparent';
+            });
+            const activeBtn = document.getElementById(`nav-${tabName}`);
+            activeBtn.className = 'nav-btn active flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all whitespace-nowrap bg-matcha-500/15 text-matcha-400 border border-matcha-500/30';
+
+            if (tabName === 'pos') {
+                renderMenuGrid();
+            } else if (tabName === 'history') {
+                renderHistoryTable();
+            } else if (tabName === 'menu') {
+                renderManageMenuTable();
+            } else if (tabName === 'report') {
+                renderSalesReport();
+            }
+        }
+
+        function scrollToCartMobile() {
+            document.getElementById('cart-panel').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        // --- 6. KATALOG MENU & FILTER ---
+        function renderCategoryPills() {
+            const container = document.getElementById('category-filters');
+            container.innerHTML = CATEGORIES.map(cat => {
+                const isActive = cat === activeCategory;
+                return `
+                    <button onclick="setCategory('${cat}')" 
+                        class="px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                            isActive 
+                            ? 'bg-matcha-500 text-darkbg-950 shadow-md shadow-matcha-500/20' 
+                            : 'bg-slate-800/70 text-slate-300 hover:bg-slate-700/80 border border-slate-700/70'
+                        }">
+                        ${cat}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function setCategory(cat) {
+            activeCategory = cat;
+            renderCategoryPills();
+            renderMenuGrid();
+        }
+
+        function getReservedStock(productId) {
+            return cart.filter(item => item.productId === productId).reduce((sum, item) => sum + item.qty, 0);
+        }
+
+        function renderMenuGrid() {
+            const grid = document.getElementById('menu-grid');
+            const keyword = document.getElementById('search-menu').value.toLowerCase().trim();
+
+            const filtered = products.filter(p => {
+                const matchCat = activeCategory === 'Semua' || p.category === activeCategory;
+                const matchKey = p.name.toLowerCase().includes(keyword) || p.desc.toLowerCase().includes(keyword);
+                return matchCat && matchKey;
+            });
+
+            if (filtered.length === 0) {
+                grid.innerHTML = `
+                    <div class="col-span-full py-16 text-center glass-panel rounded-2xl">
+                        <i class="fa-solid fa-mug-saucer text-4xl text-slate-600 mb-3"></i>
+                        <p class="text-slate-300 font-semibold">Menu tidak ditemukan</p>
+                        <p class="text-xs text-slate-500 mt-1">Coba gunakan kata kunci atau kategori lain</p>
+                    </div>
+                `;
+                return;
+            }
+
+            grid.innerHTML = filtered.map(product => {
+                const availableStock = product.stock - getReservedStock(product.id);
+                const isOutOfStock = availableStock <= 0;
+
+                return `
+                    <div onclick="${isOutOfStock ? '' : `openCustomizeModal('${product.id}')`}" 
+                        class="glass-card rounded-2xl p-4 flex flex-col justify-between relative overflow-hidden ${isOutOfStock ? 'out-of-stock opacity-55 cursor-not-allowed' : 'cursor-pointer group'}">
+                        
+                        <div>
+                            <div class="flex items-start justify-between gap-2 mb-3">
+                                <div class="w-12 h-12 rounded-2xl bg-slate-800/90 border border-slate-700/80 flex items-center justify-center text-2xl group-hover:scale-110 transition-transform">
+                                    ${product.icon || '🍵'}
+                                </div>
+                                <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                                    isOutOfStock 
+                                    ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' 
+                                    : availableStock <= 5 
+                                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' 
+                                        : 'bg-slate-800/90 text-slate-300 border border-slate-700'
+                                }">
+                                    ${isOutOfStock ? 'Habis' : `Stok: ${availableStock}`}
+                                </span>
+                            </div>
+
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-matcha-400">${product.category}</span>
+                            <h4 class="font-bold text-base text-white mt-0.5 group-hover:text-matcha-300 transition-colors">${product.name}</h4>
+                            <p class="text-xs text-slate-400 line-clamp-2 mt-1 leading-relaxed">${product.desc}</p>
+                        </div>
+
+                        <div class="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between">
+                            <span class="font-extrabold text-base text-white">${formatRupiah(product.price)}</span>
+                            <span class="w-8 h-8 rounded-xl ${isOutOfStock ? 'bg-slate-800 text-slate-600' : 'bg-matcha-500/20 text-matcha-400 group-hover:bg-matcha-500 group-hover:text-darkbg-950'} flex items-center justify-center transition-colors">
+                                <i class="fa-solid fa-plus text-xs"></i>
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // --- 7. MODAL KUSTOMISASI ITEM ---
+        function openCustomizeModal(productId) {
+            const product = products.find(p => p.id === productId);
+            if (!product) return;
+
+            const availableStock = product.stock - getReservedStock(product.id);
+            if (availableStock <= 0) {
+                showToast('Stok produk ini sudah habis!', 'error');
+                return;
+            }
+
+            const isAddon = product.category === 'Add-ons & Topping';
+
+            currentCustomItem = {
+                product,
+                size: isAddon ? 'Standard' : 'Regular',
+                sugar: isAddon ? '-' : '100% Normal',
+                ice: isAddon ? '-' : 'Normal Ice',
+                qty: 1,
+                maxStock: availableStock
+            };
+
+            document.getElementById('cust-icon').textContent = product.icon || '🍵';
+            document.getElementById('cust-category').textContent = product.category;
+            document.getElementById('cust-name').textContent = product.name;
+            document.getElementById('cust-base-price').textContent = formatRupiah(product.price);
+            document.getElementById('cust-note').value = '';
+            document.getElementById('cust-qty').textContent = '1';
+
+            // Sembunyikan opsi cup/gula/es jika item adalah Add-on murni
+            document.getElementById('cust-size-section').style.display = isAddon ? 'none' : 'block';
+            document.getElementById('cust-sugar-section').style.display = isAddon ? 'none' : 'block';
+            document.getElementById('cust-ice-section').style.display = isAddon ? 'none' : 'block';
+
+            if (!isAddon) {
+                selectCustomOption('size', 'Regular');
+                selectCustomOption('sugar', '100% Normal');
+                selectCustomOption('ice', 'Normal Ice');
+            }
+
+            updateCustomizeTotal();
+            const modal = document.getElementById('customize-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeCustomizeModal() {
+            const modal = document.getElementById('customize-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            currentCustomItem = null;
+        }
+
+        function selectCustomOption(group, value) {
+            if (!currentCustomItem) return;
+            currentCustomItem[group] = value;
+
+            document.querySelectorAll(`.cust-opt-btn[data-group="${group}"]`).forEach(btn => {
+                if (btn.dataset.val === value) {
+                    btn.className = 'cust-opt-btn p-2.5 sm:p-3 rounded-xl border border-matcha-500 bg-matcha-500/15 text-xs font-bold text-white transition ' + (group === 'size' ? 'text-left' : 'text-center');
+                } else {
+                    btn.className = 'cust-opt-btn p-2.5 sm:p-3 rounded-xl border border-slate-700 bg-slate-800/50 text-xs font-semibold text-slate-300 transition ' + (group === 'size' ? 'text-left' : 'text-center');
+                }
+            });
+
+            updateCustomizeTotal();
+        }
+
+        function changeCustomQty(delta) {
+            if (!currentCustomItem) return;
+            const nextQty = currentCustomItem.qty + delta;
+            if (nextQty < 1) return;
+            if (nextQty > currentCustomItem.maxStock) {
+                showToast(`Maksimal stok tersedia hanya ${currentCustomItem.maxStock} porsi.`, 'error');
+                return;
+            }
+            currentCustomItem.qty = nextQty;
+            document.getElementById('cust-qty').textContent = nextQty;
+            updateCustomizeTotal();
+        }
+
+        function updateCustomizeTotal() {
+            if (!currentCustomItem) return;
+            const sizeExtra = currentCustomItem.size === 'Large' ? 5000 : 0;
+            const unitPrice = currentCustomItem.product.price + sizeExtra;
+            const total = unitPrice * currentCustomItem.qty;
+            document.getElementById('cust-total-price').textContent = formatRupiah(total);
+        }
+
+        function confirmAddToCart() {
+            if (!currentCustomItem) return;
+            const note = document.getElementById('cust-note').value.trim();
+            const sizeExtra = currentCustomItem.size === 'Large' ? 5000 : 0;
+            const unitPrice = currentCustomItem.product.price + sizeExtra;
+
+            // Cek apakah item dengan kustomisasi identik sudah ada di keranjang
+            const existingIndex = cart.findIndex(item => 
+                item.productId === currentCustomItem.product.id &&
+                item.size === currentCustomItem.size &&
+                item.sugar === currentCustomItem.sugar &&
+                item.ice === currentCustomItem.ice &&
+                item.note === note
+            );
+
+            if (existingIndex > -1) {
+                cart[existingIndex].qty += currentCustomItem.qty;
+            } else {
+                cart.push({
+                    cartId: 'c_' + Date.now() + Math.random().toString(36).substr(2, 4),
+                    productId: currentCustomItem.product.id,
+                    name: currentCustomItem.product.name,
+                    category: currentCustomItem.product.category,
+                    icon: currentCustomItem.product.icon,
+                    unitPrice,
+                    qty: currentCustomItem.qty,
+                    size: currentCustomItem.size,
+                    sugar: currentCustomItem.sugar,
+                    ice: currentCustomItem.ice,
+                    note
+                });
+            }
+
+            showToast(`${currentCustomItem.product.name} ditambahkan ke keranjang.`, 'success');
+            closeCustomizeModal();
+            renderCart();
+            renderMenuGrid();
+        }
+
+        // --- 8. KERANJANG BELANJA & KALKULASI ---
+        function setOrderType(type) {
+            orderType = type;
+            const btnDine = document.getElementById('btn-dine-in');
+            const btnTake = document.getElementById('btn-take-away');
+            const tableWrapper = document.getElementById('table-number-wrapper');
+
+            if (type === 'Dine In') {
+                btnDine.className = 'py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 bg-matcha-500 text-darkbg-950 shadow transition';
+                btnTake.className = 'py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 text-slate-400 hover:text-white transition';
+                tableWrapper.style.display = 'block';
+            } else {
+                btnTake.className = 'py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 bg-matcha-500 text-darkbg-950 shadow transition';
+                btnDine.className = 'py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-2 text-slate-400 hover:text-white transition';
+                tableWrapper.style.display = 'none';
+            }
+        }
+
+        function renderCart() {
+            const container = document.getElementById('cart-items-container');
+            const totalQty = cart.reduce((sum, item) => sum + item.qty, 0);
+            
+            document.getElementById('cart-count-badge').textContent = `${totalQty} Item`;
+            document.getElementById('mobile-cart-badge').textContent = totalQty;
+
+            if (cart.length === 0) {
+                container.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-center py-10 px-4">
+                        <div class="w-16 h-16 rounded-full bg-slate-800/70 flex items-center justify-center text-2xl text-slate-500 mb-3">
+                            <i class="fa-solid fa-basket-shopping"></i>
+                        </div>
+                        <p class="text-sm font-bold text-slate-300">Keranjang Masih Kosong</p>
+                        <p class="text-xs text-slate-500 mt-1">Klik menu matcha di sebelah kiri untuk mulai mencatat pesanan</p>
+                    </div>
+                `;
+                updateCartSummary();
+                return;
+            }
+
+            container.innerHTML = cart.map(item => {
+                const isAddon = item.category === 'Add-ons & Topping';
+                const customDetails = isAddon 
+                    ? 'Add-on / Topping' 
+                    : `${item.size} • ${item.sugar} • ${item.ice}`;
+
+                return `
+                    <div class="p-3 rounded-2xl bg-slate-800/50 border border-slate-700/70 flex flex-col gap-2">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex items-start gap-2.5">
+                                <span class="text-xl mt-0.5">${item.icon || '🍵'}</span>
+                                <div>
+                                    <h5 class="text-xs font-bold text-white leading-snug">${item.name}</h5>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">${customDetails}</p>
+                                    ${item.note ? `<p class="text-[10px] text-matcha-400 italic mt-0.5">"${item.note}"</p>` : ''}
+                                </div>
+                            </div>
+                            <button onclick="removeCartItem('${item.cartId}')" class="text-slate-500 hover:text-rose-400 text-xs p-1 transition">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
+                        </div>
+
+                        <div class="flex items-center justify-between pt-1.5 border-t border-slate-700/50">
+                            <span class="text-xs font-extrabold text-matcha-400">${formatRupiah(item.unitPrice * item.qty)}</span>
+                            <div class="flex items-center gap-2 bg-darkbg-950/80 rounded-lg p-0.5 border border-slate-700">
+                                <button onclick="updateCartItemQty('${item.cartId}', -1)" class="w-6 h-6 rounded hover:bg-slate-800 text-xs font-bold text-slate-300">-</button>
+                                <span class="w-5 text-center text-xs font-bold text-white">${item.qty}</span>
+                                <button onclick="updateCartItemQty('${item.cartId}', 1)" class="w-6 h-6 rounded hover:bg-slate-800 text-xs font-bold text-slate-300">+</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            updateCartSummary();
+        }
+
+        function updateCartItemQty(cartId, delta) {
+            const idx = cart.findIndex(i => i.cartId === cartId);
+            if (idx === -1) return;
+
+            const item = cart[idx];
+            if (delta > 0) {
+                const product = products.find(p => p.id === item.productId);
+                const reserved = getReservedStock(item.productId);
+                if (product && reserved + delta > product.stock) {
+                    showToast('Stok produk tidak mencukupi!', 'error');
+                    return;
+                }
+            }
+
+            item.qty += delta;
+            if (item.qty <= 0) {
+                cart.splice(idx, 1);
+            }
+            renderCart();
+            renderMenuGrid();
+        }
+
+        function removeCartItem(cartId) {
+            cart = cart.filter(i => i.cartId !== cartId);
+            renderCart();
+            renderMenuGrid();
+        }
+
+        function clearCart() {
+            if (cart.length === 0) return;
+            cart = [];
+            discountState = { type: 'none', value: 0, code: '' };
+            document.getElementById('promo-input').value = '';
+            document.getElementById('customer-name').value = '';
+            document.getElementById('table-number').value = '';
+            renderCart();
+            renderMenuGrid();
+            showToast('Keranjang pesanan telah dikosongkan.', 'info');
+        }
+
+        function applyPromoOrDiscount() {
+            const raw = document.getElementById('promo-input').value.trim().toUpperCase();
+            if (!raw) {
+                discountState = { type: 'none', value: 0, code: '' };
+                updateCartSummary();
+                return;
+            }
+
+            if (raw === 'MATCHA10') {
+                discountState = { type: 'percent', value: 10, code: 'MATCHA10 (10%)' };
+                showToast('Kode promo MATCHA10 (Diskon 10%) diterapkan!', 'success');
+            } else if (raw === 'MATCHA20') {
+                discountState = { type: 'percent', value: 20, code: 'MATCHA20 (20%)' };
+                showToast('Kode promo MATCHA20 (Diskon 20%) diterapkan!', 'success');
+            } else if (!isNaN(Number(raw)) && Number(raw) > 0) {
+                discountState = { type: 'nominal', value: Number(raw), code: 'Diskon Manual' };
+                showToast(`Diskon nominal ${formatRupiah(Number(raw))} diterapkan!`, 'success');
+            } else {
+                showToast('Kode promo tidak valid! Gunakan MATCHA10 atau nominal angka.', 'error');
+                return;
+            }
+            updateCartSummary();
+        }
+
+        function getCartTotals() {
+            const subtotal = cart.reduce((sum, item) => sum + (item.unitPrice * item.qty), 0);
+            let discountAmount = 0;
+
+            if (discountState.type === 'percent') {
+                discountAmount = Math.round(subtotal * (discountState.value / 100));
+            } else if (discountState.type === 'nominal') {
+                discountAmount = Math.min(subtotal, discountState.value);
+            }
+
+            const afterDiscount = Math.max(0, subtotal - discountAmount);
+            const isTaxEnabled = document.getElementById('tax-toggle').checked;
+            const taxAmount = isTaxEnabled ? Math.round(afterDiscount * 0.10) : 0;
+            const grandTotal = afterDiscount + taxAmount;
+
+            return { subtotal, discountAmount, taxAmount, grandTotal };
+        }
+
+        function updateCartSummary() {
+            const { subtotal, discountAmount, taxAmount, grandTotal } = getCartTotals();
+
+            document.getElementById('summary-subtotal').textContent = formatRupiah(subtotal);
+            document.getElementById('discount-label').textContent = discountState.code ? `Diskon (${discountState.code})` : 'Diskon';
+            document.getElementById('summary-discount').textContent = `- ${formatRupiah(discountAmount)}`;
+            document.getElementById('summary-tax').textContent = formatRupiah(taxAmount);
+            document.getElementById('summary-total').textContent = formatRupiah(grandTotal);
+        }
+
+        // --- 9. PROSES PEMBAYARAN & CHECKOUT ---
+        function openPaymentModal() {
+            if (cart.length === 0) {
+                showToast('Keranjang masih kosong! Pilih minimal 1 menu.', 'error');
+                return;
+            }
+
+            const { grandTotal } = getCartTotals();
+            const custName = document.getElementById('customer-name').value.trim() || 'Pelanggan Umum';
+            const tableNo = document.getElementById('table-number').value.trim();
+            const orderInfo = orderType === 'Dine In' && tableNo ? `Dine In • Meja ${tableNo}` : orderType;
+
+            document.getElementById('pay-modal-total').textContent = formatRupiah(grandTotal);
+            document.getElementById('pay-modal-order-info').textContent = `${custName} (${orderInfo})`;
+
+            document.getElementById('cash-received-input').value = '';
+            document.getElementById('cash-change-display').textContent = 'Rp 0';
+            document.getElementById('edc-ref-input').value = '';
+            selectPaymentMethod('Tunai');
+
+            const modal = document.getElementById('payment-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closePaymentModal() {
+            const modal = document.getElementById('payment-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function selectPaymentMethod(method) {
+            selectedPaymentMethod = method;
+
+            document.querySelectorAll('.pm-btn').forEach(btn => {
+                btn.className = 'pm-btn p-3 rounded-xl border border-slate-700 bg-slate-800/60 text-center transition text-slate-300';
+            });
+
+            const btnId = method === 'Debit / E-Wallet' ? 'pm-Debit' : `pm-${method}`;
+            const activeBtn = document.getElementById(btnId);
+            if (activeBtn) {
+                activeBtn.className = 'pm-btn p-3 rounded-xl border border-matcha-500 bg-matcha-500/15 text-center transition text-white';
+            }
+
+            document.getElementById('panel-pay-tunai').classList.toggle('hidden', method !== 'Tunai');
+            document.getElementById('panel-pay-qris').classList.toggle('hidden', method !== 'QRIS');
+            document.getElementById('panel-pay-debit').classList.toggle('hidden', method !== 'Debit / E-Wallet');
+        }
+
+        function setExactCash() {
+            const { grandTotal } = getCartTotals();
+            document.getElementById('cash-received-input').value = grandTotal;
+            calculateChange();
+        }
+
+        function setCashAmount(amount) {
+            document.getElementById('cash-received-input').value = amount;
+            calculateChange();
+        }
+
+        function calculateChange() {
+            const { grandTotal } = getCartTotals();
+            const received = Number(document.getElementById('cash-received-input').value) || 0;
+            const change = received - grandTotal;
+            const display = document.getElementById('cash-change-display');
+
+            if (change < 0) {
+                display.textContent = `Kurang ${formatRupiah(Math.abs(change))}`;
+                display.className = 'text-base font-extrabold text-rose-400';
+            } else {
+                display.textContent = formatRupiah(change);
+                display.className = 'text-lg font-extrabold text-emerald-400';
+            }
+        }
+
+        function finalizeTransaction() {
+            const { subtotal, discountAmount, taxAmount, grandTotal } = getCartTotals();
+            let cashReceived = grandTotal;
+            let cashChange = 0;
+
+            if (selectedPaymentMethod === 'Tunai') {
+                cashReceived = Number(document.getElementById('cash-received-input').value) || 0;
+                if (cashReceived < grandTotal) {
+                    showToast('Nominal uang tunai kurang dari total tagihan!', 'error');
+                    return;
+                }
+                cashChange = cashReceived - grandTotal;
+            }
+
+            // Kurangi stok produk permanen
+            cart.forEach(item => {
+                const prodIndex = products.findIndex(p => p.id === item.productId);
+                if (prodIndex > -1) {
+                    products[prodIndex].stock = Math.max(0, products[prodIndex].stock - item.qty);
+                }
+            });
+
+            // Buat objek transaksi
+            const now = new Date();
+            const invoiceNo = 'INV-' + now.getFullYear().toString().slice(-2) + 
+                String(now.getMonth() + 1).padStart(2, '0') + 
+                String(now.getDate()).padStart(2, '0') + '-' + 
+                Math.floor(1000 + Math.random() * 9000);
+
+            const newTransaction = {
+                invoiceNo,
+                timestamp: now.toISOString(),
+                customerName: document.getElementById('customer-name').value.trim() || 'Pelanggan Umum',
+                orderType,
+                tableNumber: orderType === 'Dine In' ? (document.getElementById('table-number').value.trim() || '-') : '-',
+                items: JSON.parse(JSON.stringify(cart)),
+                subtotal,
+                discountAmount,
+                discountCode: discountState.code,
+                taxAmount,
+                grandTotal,
+                paymentMethod: selectedPaymentMethod,
+                cashReceived,
+                cashChange,
+                refCode: document.getElementById('edc-ref-input').value.trim()
+            };
+
+            transactions.unshift(newTransaction);
+            saveToStorage();
+
+            // Reset keranjang & tampilkan struk
+            cart = [];
+            discountState = { type: 'none', value: 0, code: '' };
+            document.getElementById('promo-input').value = '';
+            document.getElementById('customer-name').value = '';
+            document.getElementById('table-number').value = '';
+
+            closePaymentModal();
+            renderCart();
+            renderMenuGrid();
+            openReceiptModal(newTransaction);
+        }
+
+        // --- 10. MODAL STRUK DIGITAL (THERMAL RECEIPT) ---
+        function openReceiptModal(trx) {
+            const dateObj = new Date(trx.timestamp);
+            const formattedDate = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+            const formattedTime = dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+
+            const itemsHtml = trx.items.map(item => {
+                const isAddon = item.category === 'Add-ons & Topping';
+                const detailLine = isAddon ? '' : `<div class="text-[10px] text-slate-600 pl-2">${item.size}, ${item.sugar}, ${item.ice}</div>`;
+                const noteLine = item.note ? `<div class="text-[10px] text-slate-500 italic pl-2">*${item.note}</div>` : '';
+                return `
+                    <div class="mb-2">
+                        <div class="flex justify-between font-bold">
+                            <span>${item.name} x${item.qty}</span>
+                            <span>${formatRupiah(item.unitPrice * item.qty)}</span>
+                        </div>
+                        ${detailLine}
+                        ${noteLine}
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('receipt-printable').innerHTML = `
+                <div class="text-center border-b border-dashed border-slate-400 pb-3 mb-3">
+                    <div class="text-base font-extrabold tracking-wider">MATCHA POS BAR</div>
+                    <div class="text-[10px] text-slate-600">Authentic Uji Ceremonial Tea & Latte</div>
+                    <div class="text-[10px] text-slate-500">Jl. Kyoto Green No. 88, Indonesia</div>
+                </div>
+
+                <div class="text-[11px] space-y-0.5 border-b border-dashed border-slate-400 pb-3 mb-3">
+                    <div class="flex justify-between"><span>No. Struk:</span><span class="font-bold">${trx.invoiceNo}</span></div>
+                    <div class="flex justify-between"><span>Waktu:</span><span>${formattedDate} ${formattedTime}</span></div>
+                    <div class="flex justify-between"><span>Pelanggan:</span><span>${trx.customerName}</span></div>
+                    <div class="flex justify-between"><span>Tipe:</span><span>${trx.orderType}${trx.tableNumber !== '-' ? ` (Meja ${trx.tableNumber})` : ''}</span></div>
+                </div>
+
+                <div class="border-b border-dashed border-slate-400 pb-2 mb-3">
+                    ${itemsHtml}
+                </div>
+
+                <div class="space-y-1 text-[11px] border-b border-dashed border-slate-400 pb-3 mb-3">
+                    <div class="flex justify-between"><span>Subtotal</span><span>${formatRupiah(trx.subtotal)}</span></div>
+                    ${trx.discountAmount > 0 ? `<div class="flex justify-between"><span>Diskon ${trx.discountCode}</span><span>-${formatRupiah(trx.discountAmount)}</span></div>` : ''}
+                    ${trx.taxAmount > 0 ? `<div class="flex justify-between"><span>PB1 (10%)</span><span>${formatRupiah(trx.taxAmount)}</span></div>` : ''}
+                    <div class="flex justify-between text-sm font-extrabold pt-1 border-t border-slate-300">
+                        <span>TOTAL</span>
+                        <span>${formatRupiah(trx.grandTotal)}</span>
+                    </div>
+                </div>
+
+                <div class="space-y-1 text-[11px] border-b border-dashed border-slate-400 pb-3 mb-3">
+                    <div class="flex justify-between"><span>Pembayaran</span><span class="font-bold">${trx.paymentMethod}</span></div>
+                    ${trx.paymentMethod === 'Tunai' ? `
+                        <div class="flex justify-between"><span>Tunai</span><span>${formatRupiah(trx.cashReceived)}</span></div>
+                        <div class="flex justify-between font-bold"><span>Kembalian</span><span>${formatRupiah(trx.cashChange)}</span></div>
+                    ` : ''}
+                    ${trx.refCode ? `<div class="flex justify-between"><span>Ref Code</span><span>${trx.refCode}</span></div>` : ''}
+                </div>
+
+                <div class="text-center text-[10px] text-slate-600">
+                    <p class="font-bold">Terima Kasih Atas Kunjungan Anda!</p>
+                    <p class="mt-0.5">Nikmati kesegaran Matcha terbaik hari ini 🍵</p>
+                </div>
+            `;
+
+            const modal = document.getElementById('receipt-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeReceiptModal() {
+            const modal = document.getElementById('receipt-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function startNewOrderFromReceipt() {
+            closeReceiptModal();
+            switchTab('pos');
+        }
+
+        // --- 11. RIWAYAT TRANSAKSI ---
+        function renderHistoryTable() {
+            const tbody = document.getElementById('history-table-body');
+            const keyword = document.getElementById('search-history').value.toLowerCase().trim();
+
+            const filtered = transactions.filter(t => 
+                t.invoiceNo.toLowerCase().includes(keyword) || 
+                t.customerName.toLowerCase().includes(keyword)
+            );
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="py-12 text-center text-slate-400">
+                            <i class="fa-solid fa-receipt text-3xl text-slate-600 mb-2 block"></i>
+                            Belum ada riwayat transaksi yang sesuai.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(trx => {
+                const dateObj = new Date(trx.timestamp);
+                const timeStr = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) + ', ' + 
+                                dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                const itemSummary = trx.items.map(i => `${i.name} (${i.qty}x)`).join(', ');
+
+                return `
+                    <tr class="hover:bg-slate-800/40 transition">
+                        <td class="py-3.5 px-5 font-mono text-xs font-bold text-matcha-400">${trx.invoiceNo}</td>
+                        <td class="py-3.5 px-5 text-xs text-slate-300">${timeStr}</td>
+                        <td class="py-3.5 px-5">
+                            <div class="font-bold text-white text-xs">${trx.customerName}</div>
+                            <div class="text-[11px] text-slate-400">${trx.orderType}${trx.tableNumber !== '-' ? ` • Meja ${trx.tableNumber}` : ''}</div>
+                        </td>
+                        <td class="py-3.5 px-5 text-xs text-slate-300 max-w-xs truncate" title="${itemSummary}">${itemSummary}</td>
+                        <td class="py-3.5 px-5">
+                            <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 text-slate-200 border border-slate-700">${trx.paymentMethod}</span>
+                        </td>
+                        <td class="py-3.5 px-5 text-right font-extrabold text-white">${formatRupiah(trx.grandTotal)}</td>
+                        <td class="py-3.5 px-5 text-center">
+                            <button onclick="viewReceiptByInvoice('${trx.invoiceNo}')" class="px-3 py-1.5 rounded-lg bg-matcha-500/15 hover:bg-matcha-500/30 text-matcha-400 text-xs font-bold transition">
+                                <i class="fa-solid fa-receipt mr-1"></i> Struk
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function viewReceiptByInvoice(invoiceNo) {
+            const trx = transactions.find(t => t.invoiceNo === invoiceNo);
+            if (trx) openReceiptModal(trx);
+        }
+
+        // --- 12. MANAJEMEN MENU & STOK (CRUD) ---
+        function renderManageMenuTable() {
+            const tbody = document.getElementById('manage-menu-tbody');
+            tbody.innerHTML = products.map(p => `
+                <tr class="hover:bg-slate-800/40 transition">
+                    <td class="py-3.5 px-5">
+                        <div class="flex items-center gap-3">
+                            <span class="text-2xl">${p.icon || '🍵'}</span>
+                            <div>
+                                <div class="font-bold text-white">${p.name}</div>
+                                <div class="text-xs text-slate-400 line-clamp-1">${p.desc}</div>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="py-3.5 px-5">
+                        <span class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 text-matcha-400 border border-slate-700">${p.category}</span>
+                    </td>
+                    <td class="py-3.5 px-5 font-bold text-white">${formatRupiah(p.price)}</td>
+                    <td class="py-3.5 px-5">
+                        <div class="flex items-center gap-2">
+                            <button onclick="quickAdjustStock('${p.id}', -1)" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">-</button>
+                            <span class="w-10 text-center font-bold ${p.stock <= 5 ? 'text-rose-400' : 'text-emerald-400'}">${p.stock}</span>
+                            <button onclick="quickAdjustStock('${p.id}', 1)" class="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">+</button>
+                        </div>
+                    </td>
+                    <td class="py-3.5 px-5 text-center">
+                        <div class="flex items-center justify-center gap-2">
+                            <button onclick="openProductModal('${p.id}')" class="p-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 text-sky-400 transition" title="Edit Menu">
+                                <i class="fa-solid fa-pen-to-square"></i>
+                            </button>
+                            <button onclick="deleteProduct('${p.id}')" class="p-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 text-rose-400 transition" title="Hapus Menu">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function quickAdjustStock(id, delta) {
+            const idx = products.findIndex(p => p.id === id);
+            if (idx === -1) return;
+            products[idx].stock = Math.max(0, products[idx].stock + delta);
+            saveToStorage();
+            renderManageMenuTable();
+            renderMenuGrid();
+        }
+
+        function openProductModal(productId = null) {
+            const modal = document.getElementById('product-modal');
+            if (productId) {
+                const prod = products.find(p => p.id === productId);
+                if (!prod) return;
+                document.getElementById('product-modal-title').textContent = 'Edit Menu Matcha';
+                document.getElementById('prod-id').value = prod.id;
+                document.getElementById('prod-name').value = prod.name;
+                document.getElementById('prod-category').value = prod.category;
+                document.getElementById('prod-icon').value = prod.icon || '🍵';
+                document.getElementById('prod-price').value = prod.price;
+                document.getElementById('prod-stock').value = prod.stock;
+                document.getElementById('prod-desc').value = prod.desc;
+            } else {
+                document.getElementById('product-modal-title').textContent = 'Tambah Menu Baru';
+                document.getElementById('prod-id').value = '';
+                document.getElementById('prod-name').value = '';
+                document.getElementById('prod-category').value = 'Signature Matcha';
+                document.getElementById('prod-icon').value = '🍵';
+                document.getElementById('prod-price').value = '';
+                document.getElementById('prod-stock').value = '20';
+                document.getElementById('prod-desc').value = '';
+            }
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeProductModal() {
+            const modal = document.getElementById('product-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function saveProductForm(e) {
+            e.preventDefault();
+            const id = document.getElementById('prod-id').value;
+            const data = {
+                name: document.getElementById('prod-name').value.trim(),
+                category: document.getElementById('prod-category').value,
+                icon: document.getElementById('prod-icon').value.trim() || '🍵',
+                price: Number(document.getElementById('prod-price').value),
+                stock: Number(document.getElementById('prod-stock').value),
+                desc: document.getElementById('prod-desc').value.trim() || 'Minuman matcha spesial racikan barista.'
+            };
+
+            if (id) {
+                const idx = products.findIndex(p => p.id === id);
+                if (idx > -1) products[idx] = { ...products[idx], ...data };
+                showToast('Data menu berhasil diperbarui.', 'success');
+            } else {
+                products.push({ id: 'm_' + Date.now(), ...data });
+                showToast('Menu matcha baru berhasil ditambahkan.', 'success');
+            }
+
+            saveToStorage();
+            closeProductModal();
+            renderManageMenuTable();
+            renderMenuGrid();
+        }
+
+        function deleteProduct(id) {
+            products = products.filter(p => p.id !== id);
+            cart = cart.filter(c => c.productId !== id);
+            saveToStorage();
+            renderManageMenuTable();
+            renderMenuGrid();
+            renderCart();
+            showToast('Menu berhasil dihapus.', 'info');
+        }
+
+        // --- 13. LAPORAN & ANALITIK PENJUALAN ---
+        function renderSalesReport() {
+            const totalRevenue = transactions.reduce((sum, t) => sum + t.grandTotal, 0);
+            const totalOrders = transactions.length;
+            const avgOrder = totalOrders > 0 ? totalRevenue / totalOrders : 0;
+            const totalItemsSold = transactions.reduce((sum, t) => sum + t.items.reduce((s, i) => s + i.qty, 0), 0);
+
+            document.getElementById('kpi-revenue').textContent = formatRupiah(totalRevenue);
+            document.getElementById('kpi-orders').textContent = totalOrders;
+            document.getElementById('kpi-avg').textContent = formatRupiah(avgOrder);
+            document.getElementById('kpi-items-sold').textContent = `${totalItemsSold} Cup`;
+
+            // Hitung Best Seller
+            const itemSalesMap = {};
+            transactions.forEach(t => {
+                t.items.forEach(i => {
+                    if (!itemSalesMap[i.name]) {
+                        itemSalesMap[i.name] = { name: i.name, qty: 0, revenue: 0 };
+                    }
+                    itemSalesMap[i.name].qty += i.qty;
+                    itemSalesMap[i.name].revenue += i.unitPrice * i.qty;
+                });
+            });
+
+            const sortedBestSellers = Object.values(itemSalesMap).sort((a, b) => b.qty - a.qty).slice(0, 6);
+            const bestSellerContainer = document.getElementById('bestseller-chart');
+
+            if (sortedBestSellers.length === 0) {
+                bestSellerContainer.innerHTML = `<p class="text-xs text-slate-500 py-8 text-center">Belum ada data penjualan. Lakukan transaksi pertama di tab Kasir!</p>`;
+            } else {
+                const maxQty = sortedBestSellers[0].qty;
+                bestSellerContainer.innerHTML = sortedBestSellers.map((item, idx) => {
+                    const pct = Math.round((item.qty / maxQty) * 100);
+                    return `
+                        <div>
+                            <div class="flex justify-between text-xs mb-1.5">
+                                <span class="font-bold text-white"><span class="text-matcha-400 mr-1.5">#${idx + 1}</span>${item.name}</span>
+                                <span class="text-slate-300 font-semibold">${item.qty} terjual • <span class="text-matcha-400">${formatRupiah(item.revenue)}</span></span>
+                            </div>
+                            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                                <div class="h-full bg-gradient-to-r from-matcha-500 to-emerald-400 rounded-full transition-all duration-500" style="width: ${pct}%"></div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // Statistik Metode Pembayaran
+            const pmMap = { 'Tunai': 0, 'QRIS': 0, 'Debit / E-Wallet': 0 };
+            transactions.forEach(t => {
+                pmMap[t.paymentMethod] = (pmMap[t.paymentMethod] || 0) + t.grandTotal;
+            });
+
+            const pmContainer = document.getElementById('payment-method-stats');
+            pmContainer.innerHTML = Object.entries(pmMap).map(([method, amount]) => {
+                const pct = totalRevenue > 0 ? Math.round((amount / totalRevenue) * 100) : 0;
+                return `
+                    <div class="p-3.5 rounded-xl bg-slate-800/50 border border-slate-700/60">
+                        <div class="flex justify-between items-center text-xs mb-1">
+                            <span class="font-bold text-slate-200">${method}</span>
+                            <span class="font-bold text-matcha-400">${pct}%</span>
+                        </div>
+                        <div class="text-sm font-extrabold text-white mb-2">${formatRupiah(amount)}</div>
+                        <div class="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden">
+                            <div class="h-full bg-matcha-500 rounded-full" style="width: ${pct}%"></div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // Jalankan Aplikasi saat DOM siap
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
